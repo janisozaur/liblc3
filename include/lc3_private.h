@@ -22,6 +22,17 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#ifdef _MSC_VER
+#define LC3_ALIGNAS(n) __declspec(align(n))
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#include <stdalign.h>
+#define LC3_ALIGNAS(n) alignas(n)
+#elif defined(__GNUC__) || defined(__clang__)
+#define LC3_ALIGNAS(n) __attribute__((aligned(n)))
+#else
+#define LC3_ALIGNAS(n)
+#endif
+
 
 /**
  * Characteristics
@@ -102,8 +113,8 @@ typedef struct lc3_ltpf_analysis {
     float nc[2];
 
     struct lc3_ltpf_hp50_state hp50;
-    int16_t x_12k8[384];
-    int16_t x_6k4[178];
+    LC3_ALIGNAS(16) int16_t x_12k8[384];
+    LC3_ALIGNAS(16) int16_t x_6k4[178];
     int tc;
 } lc3_ltpf_analysis_t;
 
@@ -123,7 +134,7 @@ struct lc3_encoder {
     lc3_spec_analysis_t spec;
 
     int xt_off, xs_off, xd_off;
-    float x[1];
+    LC3_ALIGNAS(16) float x[1];
 };
 
 #define LC3_ENCODER_BUFFER_COUNT(dt_us, sr_hz) \
@@ -144,7 +155,8 @@ struct lc3_encoder {
 typedef struct lc3_ltpf_synthesis {
     bool active;
     int pitch;
-    float c[2*12], x[12];
+    LC3_ALIGNAS(16) float c[2*12];
+    LC3_ALIGNAS(16) float x[12];
 } lc3_ltpf_synthesis_t;
 
 typedef struct lc3_plc_state {
@@ -161,7 +173,7 @@ struct lc3_decoder {
     lc3_plc_state_t plc;
 
     int xh_off, xs_off, xd_off, xg_off;
-    float x[1];
+    LC3_ALIGNAS(16) float x[1];
 };
 
 #define LC3_DECODER_BUFFER_COUNT(dt_us, sr_hz) \

@@ -196,6 +196,8 @@ LC3_HOT static inline int32_t filter_hp50(
     return yn;
 }
 
+#include "ltpf_esp32s3.h"
+
 /**
  * Resample from 8 / 16 / 32 KHz to 12.8 KHz Template
  * p               Resampling factor with compared to 192 KHz (8, 4 or 2)
