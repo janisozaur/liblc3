@@ -436,7 +436,7 @@ void lc3_mdct_forward(
     int ns_dst = lc3_ns(dt, sr_dst);
     int ns = lc3_ns(dt, sr);
 
-    alignas(16) struct lc3_complex buffer[LC3_MAX_NS / 2];
+    LC3_ALIGNAS(16) struct lc3_complex buffer[LC3_MAX_NS / 2];
     struct lc3_complex *z = (struct lc3_complex *)y;
     union { float *f; struct lc3_complex *z; } u = { .z = buffer };
 
@@ -461,7 +461,7 @@ void lc3_mdct_inverse(
     int ns_src = lc3_ns(dt, sr_src);
     int ns = lc3_ns(dt, sr);
 
-    alignas(16) struct lc3_complex buffer[LC3_MAX_NS / 2];
+    LC3_ALIGNAS(16) struct lc3_complex buffer[LC3_MAX_NS / 2];
     struct lc3_complex *z = (struct lc3_complex *)y;
     union { float *f; struct lc3_complex *z; } u = { .z = buffer };
 

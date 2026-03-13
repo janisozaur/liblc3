@@ -29,7 +29,13 @@ static inline ee_v128_t esp32s3_vld_128_f32_ua(const float *p)
     ee_v128_t v0, v1;
     v0 = *((const ee_v128_t *)((uintptr_t)p & ~0xf));
     v1 = *((const ee_v128_t *)(((uintptr_t)p & ~0xf) + 16));
-    return ee_vext_128(v1, v0, (uintptr_t)p & 0xf);
+    switch ((uintptr_t)p & 0xc) {
+        case 0: return v0;
+        case 4: return ee_vext_128(v1, v0, 4);
+        case 8: return ee_vext_128(v1, v0, 8);
+        case 12: return ee_vext_128(v1, v0, 12);
+        default: return v0;
+    }
 }
 
 /**
@@ -70,8 +76,8 @@ LC3_HOT static inline void esp32s3_fft_5(
 
         ee_v128_t y0 = ee_vadd_f32(x0, ee_vadd_f32(s14, s23));
 
-        ee_v128_t d14r = ee_vshuf_f32(d14, 1);
-        ee_v128_t d23r = ee_vshuf_f32(d23, 1);
+        ee_v128_t d14r = ee_vshuf_f32(d14, 0xb1);
+        ee_v128_t d23r = ee_vshuf_f32(d23, 0xb1);
 
         ee_v128_t common14_1 = ee_vmul_f32(s14, vcos1);
         ee_v128_t common23_1 = ee_vmul_f32(s23, vcos2);
@@ -117,65 +123,59 @@ LC3_HOT static inline void esp32s3_fft_bf3(
     const struct lc3_complex (*w0)[2] = twiddles->t;
     const struct lc3_complex (*w1)[2] = w0 + n3, (*w2)[2] = w1 + n3;
 
-    ee_v128_t sign_re = ee_vset_f32(1.0f, -1.0f, 1.0f, -1.0f);
-    ee_v128_t sign_im = ee_vset_f32(-1.0f, 1.0f, -1.0f, 1.0f);
+    ee_v128_t sign_re_im = ee_vset_f32(-1.0f, 1.0f, -1.0f, 1.0f);
 
     for (int i = 0; i < n; i++) {
-        const struct lc3_complex *x0 = x + i*3*n3;
-        const struct lc3_complex *x1 = x0 + n3;
-        const struct lc3_complex *x2 = x1 + n3;
-        struct lc3_complex *y0 = y + i*3*n3;
-        struct lc3_complex *y1 = y0 + n3;
-        struct lc3_complex *y2 = y1 + n3;
+        const struct lc3_complex *x0_ptr = x + i*3*n3;
+        const struct lc3_complex *x1_ptr = x0_ptr + n3;
+        const struct lc3_complex *x2_ptr = x1_ptr + n3;
+        struct lc3_complex *y0_ptr = y + i*3*n3;
+        struct lc3_complex *y1_ptr = y0_ptr + n3;
+        struct lc3_complex *y2_ptr = y1_ptr + n3;
 
-        for (int j = 0; j < n3; j += 2) {
-            bool last = (j + 1 >= n3);
+        for (int j = 0; j < n3; j++) {
+            ee_v128_t vx0 = ee_vset_f32(0, 0, x0_ptr[j].im, x0_ptr[j].re);
+            ee_v128_t vx1 = ee_vset_f32(0, 0, x1_ptr[j].im, x1_ptr[j].re);
+            ee_v128_t vx2 = ee_vset_f32(0, 0, x2_ptr[j].im, x2_ptr[j].re);
 
-            ee_v128_t vx0 = esp32s3_vld_128_f32_ua((const float *)(x0 + j));
-            ee_v128_t vx1 = esp32s3_vld_128_f32_ua((const float *)(x1 + j));
-            ee_v128_t vx2 = esp32s3_vld_128_f32_ua((const float *)(x2 + j));
+            ee_v128_t vx1r = ee_vshuf_f32(vx1, 0xb1);
+            ee_v128_t vx2r = ee_vshuf_f32(vx2, 0xb1);
 
-            ee_v128_t vx1r = ee_vshuf_f32(vx1, 1);
-            ee_v128_t vx2r = ee_vshuf_f32(vx2, 1);
-
-            float w0j0_0_re = w0[j][0].re; float w0j0_0_im = w0[j][0].im;
-            float w0j0_1_re = w0[j][1].re; float w0j0_1_im = w0[j][1].im;
-            float w0j1_0_re = last ? 0 : w0[j+1][0].re; float w0j1_0_im = last ? 0 : w0[j+1][0].im;
-            float w0j1_1_re = last ? 0 : w0[j+1][1].re; float w0j1_1_im = last ? 0 : w0[j+1][1].im;
+            ee_v128_t vw0_0_re = ee_vset_f32(0, 0, w0[j][0].re, w0[j][0].re);
+            ee_v128_t vw0_0_im = ee_vset_f32(0, 0, w0[j][0].im, w0[j][0].im);
+            ee_v128_t vw0_1_re = ee_vset_f32(0, 0, w0[j][1].re, w0[j][1].re);
+            ee_v128_t vw0_1_im = ee_vset_f32(0, 0, w0[j][1].im, w0[j][1].im);
 
             ee_v128_t res0 = vx0;
-            res0 = ee_vadd_f32(res0, ee_vmul_f32(ee_vmul_f32(vx1, ee_vset_f32(w0j1_0_re, w0j1_0_re, w0j0_0_re, w0j0_0_re)), sign_re));
-            res0 = ee_vadd_f32(res0, ee_vmul_f32(ee_vmul_f32(vx1r, ee_vset_f32(w0j1_0_im, w0j1_0_im, w0j0_0_im, w0j0_0_im)), sign_im));
-            res0 = ee_vadd_f32(res0, ee_vmul_f32(ee_vmul_f32(vx2, ee_vset_f32(w0j1_1_re, w0j1_1_re, w0j0_1_re, w0j0_1_re)), sign_re));
-            res0 = ee_vadd_f32(res0, ee_vmul_f32(ee_vmul_f32(vx2r, ee_vset_f32(w0j1_1_im, w0j1_1_im, w0j0_1_im, w0j0_1_im)), sign_im));
-            y0[j] = (struct lc3_complex){ ee_vget_f32(res0, 0), ee_vget_f32(res0, 1) };
-            if (!last) y0[j+1] = (struct lc3_complex){ ee_vget_f32(res0, 2), ee_vget_f32(res0, 3) };
+            res0 = ee_vadd_f32(res0, ee_vmul_f32(vx1, vw0_0_re));
+            res0 = ee_vadd_f32(res0, ee_vmul_f32(ee_vmul_f32(vx1r, vw0_0_im), sign_re_im));
+            res0 = ee_vadd_f32(res0, ee_vmul_f32(vx2, vw0_1_re));
+            res0 = ee_vadd_f32(res0, ee_vmul_f32(ee_vmul_f32(vx2r, vw0_1_im), sign_re_im));
+            y0_ptr[j] = (struct lc3_complex){ ee_vget_f32(res0, 0), ee_vget_f32(res0, 1) };
 
-            float w1j0_0_re = w1[j][0].re; float w1j0_0_im = w1[j][0].im;
-            float w1j0_1_re = w1[j][1].re; float w1j0_1_im = w1[j][1].im;
-            float w1j1_0_re = last ? 0 : w1[j+1][0].re; float w1j1_0_im = last ? 0 : w1[j+1][0].im;
-            float w1j1_1_re = last ? 0 : w1[j+1][1].re; float w1j1_1_im = last ? 0 : w1[j+1][1].im;
+            ee_v128_t vw1_0_re = ee_vset_f32(0, 0, w1[j][0].re, w1[j][0].re);
+            ee_v128_t vw1_0_im = ee_vset_f32(0, 0, w1[j][0].im, w1[j][0].im);
+            ee_v128_t vw1_1_re = ee_vset_f32(0, 0, w1[j][1].re, w1[j][1].re);
+            ee_v128_t vw1_1_im = ee_vset_f32(0, 0, w1[j][1].im, w1[j][1].im);
 
             ee_v128_t res1 = vx0;
-            res1 = ee_vadd_f32(res1, ee_vmul_f32(ee_vmul_f32(vx1, ee_vset_f32(w1j1_0_re, w1j1_0_re, w1j0_0_re, w1j0_0_re)), sign_re));
-            res1 = ee_vadd_f32(res1, ee_vmul_f32(ee_vmul_f32(vx1r, ee_vset_f32(w1j1_0_im, w1j1_0_im, w1j0_0_im, w1j0_0_im)), sign_im));
-            res1 = ee_vadd_f32(res1, ee_vmul_f32(ee_vmul_f32(vx2, ee_vset_f32(w1j1_1_re, w1j1_1_re, w1j0_1_re, w1j0_1_re)), sign_re));
-            res1 = ee_vadd_f32(res1, ee_vmul_f32(ee_vmul_f32(vx2r, ee_vset_f32(w1j1_1_im, w1j1_1_im, w1j0_1_im, w1j0_1_im)), sign_im));
-            y1[j] = (struct lc3_complex){ ee_vget_f32(res1, 0), ee_vget_f32(res1, 1) };
-            if (!last) y1[j+1] = (struct lc3_complex){ ee_vget_f32(res1, 2), ee_vget_f32(res1, 3) };
+            res1 = ee_vadd_f32(res1, ee_vmul_f32(vx1, vw1_0_re));
+            res1 = ee_vadd_f32(res1, ee_vmul_f32(ee_vmul_f32(vx1r, vw1_0_im), sign_re_im));
+            res1 = ee_vadd_f32(res1, ee_vmul_f32(vx2, vw1_1_re));
+            res1 = ee_vadd_f32(res1, ee_vmul_f32(ee_vmul_f32(vx2r, vw1_1_im), sign_re_im));
+            y1_ptr[j] = (struct lc3_complex){ ee_vget_f32(res1, 0), ee_vget_f32(res1, 1) };
 
-            float w2j0_0_re = w2[j][0].re; float w2j0_0_im = w2[j][0].im;
-            float w2j0_1_re = w2[j][1].re; float w2j0_1_im = w2[j][1].im;
-            float w2j1_0_re = last ? 0 : w2[j+1][0].re; float w2j1_0_im = last ? 0 : w2[j+1][0].im;
-            float w2j1_1_re = last ? 0 : w2[j+1][1].re; float w2j1_1_im = last ? 0 : w2[j+1][1].im;
+            ee_v128_t vw2_0_re = ee_vset_f32(0, 0, w2[j][0].re, w2[j][0].re);
+            ee_v128_t vw2_0_im = ee_vset_f32(0, 0, w2[j][0].im, w2[j][0].im);
+            ee_v128_t vw2_1_re = ee_vset_f32(0, 0, w2[j][1].re, w2[j][1].re);
+            ee_v128_t vw2_1_im = ee_vset_f32(0, 0, w2[j][1].im, w2[j][1].im);
 
             ee_v128_t res2 = vx0;
-            res2 = ee_vadd_f32(res2, ee_vmul_f32(ee_vmul_f32(vx1, ee_vset_f32(w2j1_0_re, w2j1_0_re, w2j0_0_re, w2j0_0_re)), sign_re));
-            res2 = ee_vadd_f32(res2, ee_vmul_f32(ee_vmul_f32(vx1r, ee_vset_f32(w2j1_0_im, w2j1_0_im, w2j0_0_im, w2j0_0_im)), sign_im));
-            res2 = ee_vadd_f32(res2, ee_vmul_f32(ee_vmul_f32(vx2, ee_vset_f32(w2j1_1_re, w2j1_1_re, w2j0_1_re, w2j0_1_re)), sign_re));
-            res2 = ee_vadd_f32(res2, ee_vmul_f32(ee_vmul_f32(vx2r, ee_vset_f32(w2j1_1_im, w2j1_1_im, w2j0_1_im, w2j0_1_im)), sign_im));
-            y2[j] = (struct lc3_complex){ ee_vget_f32(res2, 0), ee_vget_f32(res2, 1) };
-            if (!last) y2[j+1] = (struct lc3_complex){ ee_vget_f32(res2, 2), ee_vget_f32(res2, 3) };
+            res2 = ee_vadd_f32(res2, ee_vmul_f32(vx1, vw2_0_re));
+            res2 = ee_vadd_f32(res2, ee_vmul_f32(ee_vmul_f32(vx1r, vw2_0_im), sign_re_im));
+            res2 = ee_vadd_f32(res2, ee_vmul_f32(vx2, vw2_1_re));
+            res2 = ee_vadd_f32(res2, ee_vmul_f32(ee_vmul_f32(vx2r, vw2_1_im), sign_re_im));
+            y2_ptr[j] = (struct lc3_complex){ ee_vget_f32(res2, 0), ee_vget_f32(res2, 1) };
         }
     }
 }
@@ -196,35 +196,28 @@ LC3_HOT static inline void esp32s3_fft_bf2(
     int n2 = twiddles->n2;
     const struct lc3_complex *w = twiddles->t;
 
-    ee_v128_t sign_re = ee_vset_f32(1.0f, -1.0f, 1.0f, -1.0f);
-    ee_v128_t sign_im = ee_vset_f32(-1.0f, 1.0f, -1.0f, 1.0f);
+    ee_v128_t sign_re_im = ee_vset_f32(-1.0f, 1.0f, -1.0f, 1.0f);
 
     for (int i = 0; i < n; i++) {
-        const struct lc3_complex *x0 = x + i*2*n2;
-        const struct lc3_complex *x1 = x0 + n2;
-        struct lc3_complex *y0 = y + i*2*n2;
-        struct lc3_complex *y1 = y0 + n2;
+        const struct lc3_complex *x0_ptr = x + i*2*n2;
+        const struct lc3_complex *x1_ptr = x0_ptr + n2;
+        struct lc3_complex *y0_ptr = y + i*2*n2;
+        struct lc3_complex *y1_ptr = y0_ptr + n2;
 
-        for (int j = 0; j < n2; j += 2) {
-            bool last = (j + 1 >= n2);
+        for (int j = 0; j < n2; j++) {
+            ee_v128_t vx0 = ee_vset_f32(0, 0, x0_ptr[j].im, x0_ptr[j].re);
+            ee_v128_t vx1 = ee_vset_f32(0, 0, x1_ptr[j].im, x1_ptr[j].re);
+            ee_v128_t vx1r = ee_vshuf_f32(vx1, 0xb1);
 
-            ee_v128_t vx0 = esp32s3_vld_128_f32_ua((const float *)(x0 + j));
-            ee_v128_t vx1 = esp32s3_vld_128_f32_ua((const float *)(x1 + j));
-            ee_v128_t vx1r = ee_vshuf_f32(vx1, 1);
+            ee_v128_t vw_re = ee_vset_f32(0, 0, w[j].re, w[j].re);
+            ee_v128_t vw_im = ee_vset_f32(0, 0, w[j].im, w[j].im);
 
-            float wj0_re = w[j].re; float wj0_im = w[j].im;
-            float wj1_re = last ? 0 : w[j+1].re; float wj1_im = last ? 0 : w[j+1].im;
-
-            ee_v128_t term1 = ee_vmul_f32(ee_vmul_f32(vx1, ee_vset_f32(wj1_re, wj1_re, wj0_re, wj0_re)), sign_re);
-            ee_v128_t term2 = ee_vmul_f32(ee_vmul_f32(vx1r, ee_vset_f32(wj1_im, wj1_im, wj0_im, wj0_im)), sign_im);
+            ee_v128_t term1 = ee_vmul_f32(vx1, vw_re);
+            ee_v128_t term2 = ee_vmul_f32(ee_vmul_f32(vx1r, vw_im), sign_re_im);
             ee_v128_t common = ee_vadd_f32(term1, term2);
 
-            y0[j] = (struct lc3_complex){ ee_vget_f32(vx0, 0) + ee_vget_f32(common, 0), ee_vget_f32(vx0, 1) + ee_vget_f32(common, 1) };
-            y1[j] = (struct lc3_complex){ ee_vget_f32(vx0, 0) - ee_vget_f32(common, 0), ee_vget_f32(vx0, 1) - ee_vget_f32(common, 1) };
-            if (!last) {
-                y0[j+1] = (struct lc3_complex){ ee_vget_f32(vx0, 2) + ee_vget_f32(common, 2), ee_vget_f32(vx0, 3) + ee_vget_f32(common, 3) };
-                y1[j+1] = (struct lc3_complex){ ee_vget_f32(vx0, 2) - ee_vget_f32(common, 2), ee_vget_f32(vx0, 3) - ee_vget_f32(common, 3) };
-            }
+            y0_ptr[j] = (struct lc3_complex){ ee_vget_f32(vx0, 0) + ee_vget_f32(common, 0), ee_vget_f32(vx0, 1) + ee_vget_f32(common, 1) };
+            y1_ptr[j] = (struct lc3_complex){ ee_vget_f32(vx0, 0) - ee_vget_f32(common, 0), ee_vget_f32(vx0, 1) - ee_vget_f32(common, 1) };
         }
     }
 }

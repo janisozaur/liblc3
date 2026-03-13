@@ -20,13 +20,6 @@
 
 #include <xtensa/tie/xt_ee.h>
 #include <stdint.h>
-#include <stdalign.h>
-
-/**
- * Import
- */
-
-static inline int32_t filter_hp50(struct lc3_ltpf_hp50_state *, int32_t);
 
 /**
  * Load unaligned 128-bit from int16_t pointer
@@ -36,7 +29,17 @@ static inline ee_v128_t esp32s3_vld_128_ua(const int16_t *p)
     ee_v128_t v0, v1;
     v0 = *((const ee_v128_t *)((uintptr_t)p & ~0xf));
     v1 = *((const ee_v128_t *)(((uintptr_t)p & ~0xf) + 16));
-    return ee_vext_128(v1, v0, (uintptr_t)p & 0xf);
+    switch ((uintptr_t)p & 0xf) {
+        case 0: return v0;
+        case 2: return ee_vext_128(v1, v0, 2);
+        case 4: return ee_vext_128(v1, v0, 4);
+        case 6: return ee_vext_128(v1, v0, 6);
+        case 8: return ee_vext_128(v1, v0, 8);
+        case 10: return ee_vext_128(v1, v0, 10);
+        case 12: return ee_vext_128(v1, v0, 12);
+        case 14: return ee_vext_128(v1, v0, 14);
+        default: return v0;
+    }
 }
 
 /**
@@ -47,7 +50,7 @@ static inline ee_v128_t esp32s3_vld_128_ua(const int16_t *p)
 LC3_HOT static void esp32s3_resample_8k_12k8(
     struct lc3_ltpf_hp50_state *hp50, const int16_t *x, int16_t *y, int n)
 {
-    alignas(16) static const int16_t h[8][16] = {
+    LC3_ALIGNAS(16) static const int16_t h[8][16] = {
     {   214,   417, -1052, -4529, 26233, -4529, -1052,   417,   214,     0,     0,     0,     0,     0,     0,     0 },
     {   180,     0, -1522, -2427, 24506, -5289,     0,   763,   156,   -28,     0,     0,     0,     0,     0,     0 },
     {    92,  -323, -1361,     0, 19741, -3885,  1317,   861,     0,   -61,     0,     0,     0,     0,     0,     0 },
@@ -69,14 +72,14 @@ LC3_HOT static void esp32s3_resample_8k_12k8(
 
         vh = *((const ee_v128_t *)hn);
         va = esp32s3_vld_128_ua(xn);
-        ee_vmad_s16(acc, vh, va);
+        acc = ee_vmad_s16_acc(acc, vh, va);
 
         va = esp32s3_vld_128_ua(xn + 8);
         vh = *((const ee_v128_t *)(hn + 8));
-        ee_vmad_s16(acc, vh, va);
+        acc = ee_vmad_s16_acc(acc, vh, va);
 
         int32_t yn = filter_hp50(hp50, (int32_t)ee_vget_accx_s64(acc));
-        *(y++) = (yn + (1 << 15)) >> 16;
+        *(y++) = LC3_SAT16((yn + (1 << 15)) >> 16);
     }
 }
 
@@ -92,7 +95,7 @@ LC3_HOT static void esp32s3_resample_8k_12k8(
 LC3_HOT static void esp32s3_resample_16k_12k8(
     struct lc3_ltpf_hp50_state *hp50, const int16_t *x, int16_t *y, int n)
 {
-    alignas(16) static const int16_t h[4][24] = {
+    LC3_ALIGNAS(16) static const int16_t h[4][24] = {
 
     {   -61,   214,  -398,   417,     0, -1052,  2686, -4529,  5997, 26233,
        5997, -4529,  2686, -1052,     0,   417,  -398,   214,   -61,     0,
@@ -123,18 +126,18 @@ LC3_HOT static void esp32s3_resample_16k_12k8(
 
         vh = *((const ee_v128_t *)hn);
         va = esp32s3_vld_128_ua(xn);
-        ee_vmad_s16(acc, vh, va);
+        acc = ee_vmad_s16_acc(acc, vh, va);
 
         vh = *((const ee_v128_t *)(hn + 8));
         va = esp32s3_vld_128_ua(xn + 8);
-        ee_vmad_s16(acc, vh, va);
+        acc = ee_vmad_s16_acc(acc, vh, va);
 
         vh = *((const ee_v128_t *)(hn + 16));
         va = esp32s3_vld_128_ua(xn + 16);
-        ee_vmad_s16(acc, vh, va);
+        acc = ee_vmad_s16_acc(acc, vh, va);
 
         int32_t yn = filter_hp50(hp50, (int32_t)ee_vget_accx_s64(acc));
-        *(y++) = (yn + (1 << 15)) >> 16;
+        *(y++) = LC3_SAT16((yn + (1 << 15)) >> 16);
     }
 }
 
@@ -152,7 +155,7 @@ LC3_HOT static void esp32s3_resample_32k_12k8(
 {
     x -= 40 - 1;
 
-    alignas(16) static const int16_t h[2][40] = {
+    LC3_ALIGNAS(16) static const int16_t h[2][40] = {
 
     {   -30,   -31,    46,   107,     0,  -199,  -162,   209,   430,     0,
        -681,  -526,   658,  1343,     0, -2264, -1943,  2999,  9871, 13116,
@@ -176,11 +179,11 @@ LC3_HOT static void esp32s3_resample_32k_12k8(
         for (int k = 0; k < 5; k++) {
             vh = *((const ee_v128_t *)(hn + k*8));
             va = esp32s3_vld_128_ua(xn + k*8);
-            ee_vmad_s16(acc, vh, va);
+            acc = ee_vmad_s16_acc(acc, vh, va);
         }
 
         int32_t yn = filter_hp50(hp50, (int32_t)ee_vget_accx_s64(acc));
-        *(y++) = (yn + (1 << 15)) >> 16;
+        *(y++) = LC3_SAT16((yn + (1 << 15)) >> 16);
     }
 }
 
@@ -196,7 +199,7 @@ LC3_HOT static void esp32s3_resample_32k_12k8(
 LC3_HOT static void esp32s3_resample_24k_12k8(
     struct lc3_ltpf_hp50_state *hp50, const int16_t *x, int16_t *y, int n)
 {
-    alignas(16) static const int16_t h[8][32] = {
+    LC3_ALIGNAS(16) static const int16_t h[8][32] = {
     { -50,  19, 143, -93, -290,  278,  485, -658, -701, 1396,  901, -3019, -1042, 10276, 17488, 10276, -1042, -3019,  901, 1396, -701, -658,  485,  278, -290, -93, 143,  19, -50, 0, 0, 0 },
     { -46,   0, 141, -45, -305,  185,  543, -501, -854, 1153, 1249, -2619, -1908,  8712, 17358, 11772,     0, -3319,  480, 1593, -504, -796,  399,  367, -261, -142, 138,  40, -52, -5, 0, 0 },
     { -41, -17, 133,   0, -304,   91,  574, -334, -959,  878, 1516, -2143, -2590,  7118, 16971, 13161,  1202, -3495,    0, 1731, -267, -908,  287,  445, -215, -188, 125,  62, -52, -12, 0, 0 },
@@ -219,11 +222,11 @@ LC3_HOT static void esp32s3_resample_24k_12k8(
         for (int k = 0; k < 4; k++) {
             vh = *((const ee_v128_t *)(hn + k*8));
             va = esp32s3_vld_128_ua(xn + k*8);
-            ee_vmad_s16(acc, vh, va);
+            acc = ee_vmad_s16_acc(acc, vh, va);
         }
 
         int32_t yn = filter_hp50(hp50, (int32_t)ee_vget_accx_s64(acc));
-        *(y++) = (yn + (1 << 15)) >> 16;
+        *(y++) = LC3_SAT16((yn + (1 << 15)) >> 16);
     }
 }
 
@@ -239,7 +242,7 @@ LC3_HOT static void esp32s3_resample_24k_12k8(
 LC3_HOT static void esp32s3_resample_48k_12k8(
     struct lc3_ltpf_hp50_state *hp50, const int16_t *x, int16_t *y, int n)
 {
-    alignas(16) static const int16_t h[4][64] = {
+    LC3_ALIGNAS(16) static const int16_t h[4][64] = {
 
     {  -13,   -25,   -20,    10,    51,    71,    38,   -47,  -133,  -145,
        -42,   139,   277,   242,     0,  -329,  -511,  -351,   144,   698,
@@ -287,11 +290,11 @@ LC3_HOT static void esp32s3_resample_48k_12k8(
         for (int k = 0; k < 8; k++) {
             vh = *((const ee_v128_t *)(hn + k*8));
             va = esp32s3_vld_128_ua(xn + k*8);
-            ee_vmad_s16(acc, vh, va);
+            acc = ee_vmad_s16_acc(acc, vh, va);
         }
 
         int32_t yn = filter_hp50(hp50, (int32_t)ee_vget_accx_s64(acc));
-        *(y++) = (yn + (1 << 15)) >> 16;
+        *(y++) = LC3_SAT16((yn + (1 << 15)) >> 16);
     }
 }
 
@@ -312,10 +315,11 @@ LC3_HOT static inline float esp32s3_dot(const int16_t *a, const int16_t *b, int 
         ee_v128_t va, vb;
         va = esp32s3_vld_128_ua(a + i*8);
         vb = esp32s3_vld_128_ua(b + i*8);
-        ee_vmad_s16(acc, va, vb);
+        acc = ee_vmad_s16_acc(acc, va, vb);
     }
 
-    return (float)ee_vget_accx_s64(acc) * (1.0f / 64.0f);
+    int32_t v32 = (int32_t)((ee_vget_accx_s64(acc) + (1 << 5)) >> 6);
+    return (float)v32;
 }
 
 #define dot esp32s3_dot
@@ -330,7 +334,7 @@ LC3_HOT static inline float esp32s3_dot(const int16_t *a, const int16_t *b, int 
 LC3_HOT static void esp32s3_correlate(
     const int16_t *a, const int16_t *b, int n, float *y, int nc)
 {
-    for ( ; nc >= 4; nc -= 4, b -= 4) {
+    for ( ; nc >= 4; nc -= 4) {
         ee_accx_56_t acc0 = ee_vset_accx_56_zero();
         ee_accx_56_t acc1 = ee_vset_accx_56_zero();
         ee_accx_56_t acc2 = ee_vset_accx_56_zero();
@@ -345,18 +349,20 @@ LC3_HOT static void esp32s3_correlate(
             vb0 = esp32s3_vld_128_ua(bn);
             vb1 = esp32s3_vld_128_ua(bn + 8);
 
-            ee_vmad_s16(acc3, va, ee_vext_128(vb1, vb0, 6));
-            ee_vmad_s16(acc2, va, ee_vext_128(vb1, vb0, 4));
-            ee_vmad_s16(acc1, va, ee_vext_128(vb1, vb0, 2));
-            ee_vmad_s16(acc0, va, vb0);
+            acc0 = ee_vmad_s16_acc(acc0, va, ee_vext_128(vb1, vb0, 6));
+            acc1 = ee_vmad_s16_acc(acc1, va, ee_vext_128(vb1, vb0, 4));
+            acc2 = ee_vmad_s16_acc(acc2, va, ee_vext_128(vb1, vb0, 2));
+            acc3 = ee_vmad_s16_acc(acc3, va, vb0);
 
             an += 8; bn += 8;
         }
 
-        *(y++) = (float)ee_vget_accx_s64(acc0) * (1.0f / 64.0f);
-        *(y++) = (float)ee_vget_accx_s64(acc1) * (1.0f / 64.0f);
-        *(y++) = (float)ee_vget_accx_s64(acc2) * (1.0f / 64.0f);
-        *(y++) = (float)ee_vget_accx_s64(acc3) * (1.0f / 64.0f);
+        *(y++) = (float)((int32_t)((ee_vget_accx_s64(acc0) + (1 << 5)) >> 6));
+        *(y++) = (float)((int32_t)((ee_vget_accx_s64(acc1) + (1 << 5)) >> 6));
+        *(y++) = (float)((int32_t)((ee_vget_accx_s64(acc2) + (1 << 5)) >> 6));
+        *(y++) = (float)((int32_t)((ee_vget_accx_s64(acc3) + (1 << 5)) >> 6));
+
+        b -= 4;
     }
 
     for ( ; nc > 0; nc--)
